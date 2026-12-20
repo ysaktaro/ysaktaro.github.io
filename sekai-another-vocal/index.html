@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>アナザーボーカル 取得チェック</title>
+  <style>
+    :root {
+      --bg: #12131a;
+      --surface: #1b1d27;
+      --surface-2: #242734;
+      --border: #2f3344;
+      --text: #e6e8f0;
+      --muted: #9095a8;
+      --accent: #39c5bb;
+      --want: #f2b84b;
+      --danger: #e5566b;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--bg); }
+    body {
+      margin: 0; color: var(--text); background: var(--bg);
+      font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+      line-height: 1.5;
+    }
+    a { color: var(--accent); }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 16px 16px 64px; }
+    header .back { font-size: 13px; color: var(--muted); text-decoration: none; }
+    header .back:hover { color: var(--text); }
+    h1 { font-size: 22px; margin: 8px 0 4px; }
+    .sub { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+    h2 { font-size: 17px; margin: 32px 0 12px; }
+
+    .summary {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 16px; display: grid; gap: 10px;
+    }
+    .stats { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 14px; }
+    .stats b { font-size: 20px; font-variant-numeric: tabular-nums; margin-right: 2px; }
+    .stats .owned b { color: var(--accent); }
+    .stats .want b { color: var(--want); }
+    .bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; display: flex; }
+    .bar .o { background: var(--accent); }
+    .bar .w { background: var(--want); }
+
+    .controls { display: grid; gap: 10px; margin: 16px 0 12px; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tabs button {
+      background: var(--surface); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer;
+    }
+    .tabs button[aria-pressed="true"] { color: var(--bg); background: var(--text); border-color: var(--text); font-weight: 600; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    input[type="search"], input[type="text"], select {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 14px; min-width: 0;
+    }
+    input[type="search"] { flex: 1 1 200px; }
+    select { flex: 0 1 220px; }
+    input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+    .count { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+    ul.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .item {
+      display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 10px 12px;
+    }
+    .item.owned { opacity: .55; }
+    .item.want { border-color: color-mix(in srgb, var(--want) 55%, var(--border)); }
+    .check { width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; margin: 0; }
+    .title { font-weight: 600; font-size: 15px; word-break: break-word; }
+    .chars { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .chip {
+      font-size: 11px; padding: 1px 8px; border-radius: 999px;
+      background: var(--surface-2); border-left: 3px solid var(--c, var(--muted)); color: var(--text);
+    }
+    .tag { font-size: 10px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 2px; font-weight: 400; }
+    .actions { display: flex; gap: 4px; }
+    .icon-btn {
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+      border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
+    }
+    .icon-btn:hover { color: var(--text); }
+    .icon-btn.want-on { color: var(--bg); background: var(--want); border-color: var(--want); font-weight: 600; }
+    .icon-btn.del:hover { color: var(--danger); border-color: var(--danger); }
+    .tag.check { color: var(--want); border-color: color-mix(in srgb, var(--want) 60%, var(--border)); }
+    .nochar { font-size: 11px; color: var(--muted); }
+    dialog {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 14px;
+      padding: 0; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 32px);
+    }
+    dialog::backdrop { background: rgb(0 0 0 / .6); }
+    dialog form { padding: 18px; display: grid; gap: 14px; }
+    dialog h3 { margin: 0; font-size: 16px; }
+    dialog input[type="text"] { width: 100%; }
+    .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; }
+    .secondary { background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 9px 16px; font-size: 14px; cursor: pointer; }
+    .empty { color: var(--muted); text-align: center; padding: 32px 0; font-size: 14px; }
+
+    form.add {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; display: grid; gap: 14px;
+    }
+    form.add label.lbl { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+    form.add input[type="text"] { width: 100%; }
+    .unit { margin-bottom: 8px; }
+    .unit-name { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .pick { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pick label {
+      font-size: 13px; padding: 4px 10px; border-radius: 999px; cursor: pointer; user-select: none;
+      background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--c);
+    }
+    .pick input { position: absolute; opacity: 0; pointer-events: none; }
+    .pick input:checked + span { font-weight: 700; }
+    .pick label:has(input:checked) { background: color-mix(in srgb, var(--c) 35%, var(--surface-2)); border-color: var(--c); }
+    .pick label:has(input:focus-visible) { outline: 2px solid var(--accent); }
+    .form-foot { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .primary {
+      background: var(--accent); color: #0b1514; border: 0; border-radius: 8px;
+      padding: 9px 20px; font-weight: 700; font-size: 14px; cursor: pointer;
+    }
+    .msg { font-size: 13px; color: var(--muted); }
+    .msg.err { color: var(--danger); }
+    footer { margin-top: 40px; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    footer button { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: 12px; padding: 0; }
+    footer button:hover { color: var(--danger); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="../">← トップへ</a>
+    <h1>アナザーボーカル 取得チェック</h1>
+    <p class="sub">プロジェクトセカイ ショップのアナザーボーカル一覧です（ショップ表示順）。チェック・編集・追加した内容は、このブラウザに自動で保存されます。「編集」から歌唱キャラの設定や曲名の修正ができます。</p>
+  </header>
+
+  <section class="summary" aria-label="集計">
+    <div class="stats">
+      <span class="owned"><b id="s-owned">0</b>取得済</span>
+      <span class="want"><b id="s-want">0</b>検討中</span>
+      <span><b id="s-none">0</b>未取得</span>
+      <span><b id="s-total">0</b>全体</span>
+    </div>
+    <div class="bar" aria-hidden="true"><div class="o" id="bar-o"></div><div class="w" id="bar-w"></div></div>
+  </section>
+
+  <section class="controls" aria-label="絞り込み">
+    <div class="tabs" role="group" aria-label="状態">
+      <button type="button" data-f="all" aria-pressed="true">すべて</button>
+      <button type="button" data-f="none" aria-pressed="false">未取得</button>
+      <button type="button" data-f="want" aria-pressed="false">検討中</button>
+      <button type="button" data-f="owned" aria-pressed="false">取得済</button>
+    </div>
+    <div class="row">
+      <input type="search" id="q" placeholder="曲名・キャラ名で検索" aria-label="検索">
+      <select id="char" aria-label="キャラクターで絞り込み"></select>
+      <select id="extra" aria-label="その他の絞り込み">
+        <option value="">その他：なし</option>
+        <option value="nochar">キャラ未設定のみ</option>
+        <option value="check">曲名要確認のみ</option>
+        <option value="custom">追加した曲のみ</option>
+      </select>
+    </div>
+  </section>
+
+  <p class="count" id="count"></p>
+  <ul class="list" id="list"></ul>
+
+  <h2>曲を追加</h2>
+  <form class="add" id="add" autocomplete="off">
+    <div>
+      <label class="lbl" for="f-title">曲名</label>
+      <input type="text" id="f-title" required placeholder="例：曲名">
+    </div>
+    <div>
+      <span class="lbl" style="font-size:13px;color:var(--muted)">歌唱キャラ（複数選択可）</span>
+      <div id="f-chars"></div>
+    </div>
+    <div class="form-foot">
+      <label><input type="checkbox" id="f-owned"> 取得済として追加</label>
+      <button type="submit" class="primary">追加する</button>
+      <span class="msg" id="f-msg" role="status"></span>
+    </div>
+  </form>
+
+  <footer>
+    <span>データはこのブラウザ（localStorage）にのみ保存されます。</span>
+    <button type="button" id="reset">保存データをリセット</button>
+  </footer>
+  <dialog id="dlg">
+    <form id="dlg-form" method="dialog" autocomplete="off">
+      <h3>曲を編集</h3>
+      <div>
+        <label class="lbl" for="d-title" style="font-size:13px;color:var(--muted);display:block;margin-bottom:4px">曲名</label>
+        <input type="text" id="d-title" required>
+      </div>
+      <div>
+        <span style="font-size:13px;color:var(--muted)">歌唱キャラ（複数選択可）</span>
+        <div id="d-chars"></div>
+      </div>
+      <div class="dlg-foot">
+        <button type="button" class="secondary" id="d-cancel">キャンセル</button>
+        <button type="submit" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+</div>
+
+<script src="characters.js"></script>
+<script src="data.js"></script>
+<script>
+(() => {
+  const KEY = "sekai-another-vocal-v1";
+  const UNITS = window.AV_UNITS || [];
+  const BASE = window.AV_SONGS || [];
+  const charColor = {};
+  UNITS.forEach(u => u.chars.forEach(c => charColor[c] = u.color));
+  const charOrder = UNITS.flatMap(u => u.chars);
+  const sortChars = a => [...a].sort((x, y) => charOrder.indexOf(x) - charOrder.indexOf(y));
+  const $ = id => document.getElementById(id);
+
+  // 保存データ: status[id] = owned/want/none, edit[id] = {t, chars}, custom = [{id, t, chars}]
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && typeof s === "object") return { status: s.status || {}, edit: s.edit || {}, custom: s.custom || [] };
+    } catch (e) {}
+    return { status: {}, edit: {}, custom: [] };
+  }
+  let state = load();
+  const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+  function allSongs() {
+    const base = BASE.map((s, i) => {
+      const id = "v1-" + i, e = state.edit[id] || {};
+      return { id, title: e.t ?? s.t, chars: e.chars ?? s.chars ?? [], owned: !!s.o,
+               check: !!s.c && e.t === undefined, custom: false };
+    });
+    const custom = state.custom.map(s => ({ id: s.id, title: s.t, chars: s.chars || [], owned: false, check: false, custom: true }));
+    const list = base.concat(custom);
+    // 同名カードに通し番号を付ける
+    const total = {}, seen = {};
+    list.forEach(s => total[s.title] = (total[s.title] || 0) + 1);
+    list.forEach(s => { seen[s.title] = (seen[s.title] || 0) + 1; s.dup = total[s.title] > 1 ? `${seen[s.title]}/${total[s.title]}` : ""; });
+    return list;
+  }
+  // 未操作なら動画の Sold out 情報を使う
+  const statusOf = s => state.status[s.id] || (s.owned ? "owned" : "none");
+  function setStatus(id, v) { state.status[id] = v; save(); render(); }
+
+  // ---- キャラ選択 UI（追加フォームと編集ダイアログで共用）----
+  function buildPicker(box, name) {
+    UNITS.forEach(u => {
+      const wrap = document.createElement("div"); wrap.className = "unit";
+      const n = document.createElement("div"); n.className = "unit-name"; n.textContent = u.name;
+      const p = document.createElement("div"); p.className = "pick";
+      u.chars.forEach(c => {
+        const l = document.createElement("label"); l.style.setProperty("--c", u.color);
+        const i = document.createElement("input"); i.type = "checkbox"; i.name = name; i.value = c;
+        const sp = document.createElement("span"); sp.textContent = c;
+        l.append(i, sp); p.append(l);
+      });
+      wrap.append(n, p); box.append(wrap);
+    });
+  }
+  const picked = name => sortChars([...document.querySelectorAll(`input[name="${name}"]:checked`)].map(i => i.value));
+
+  // ---- 絞り込み ----
+  let filter = "all";
+  document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+    filter = b.dataset.f;
+    document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    render();
+  }));
+  ["q", "char", "extra"].forEach(id => $(id).addEventListener(id === "q" ? "input" : "change", render));
+  {
+    const sel = $("char");
+    sel.append(new Option("すべてのキャラ", ""));
+    UNITS.forEach(u => {
+      const g = document.createElement("optgroup"); g.label = u.name;
+      u.chars.forEach(c => g.append(new Option(c, c)));
+      sel.append(g);
+    });
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function render() {
+    const songs = allSongs();
+    const counts = { owned: 0, want: 0, none: 0 };
+    songs.forEach(s => counts[statusOf(s)]++);
+    const total = songs.length;
+    $("s-owned").textContent = counts.owned;
+    $("s-want").textContent = counts.want;
+    $("s-none").textContent = counts.none;
+    $("s-total").textContent = total;
+    $("bar-o").style.width = total ? (counts.owned / total * 100) + "%" : "0";
+    $("bar-w").style.width = total ? (counts.want / total * 100) + "%" : "0";
+
+    const q = $("q").value.trim().toLowerCase();
+    const ch = $("char").value, ex = $("extra").value;
+    const shown = songs.filter(s => {
+      if (filter !== "all" && statusOf(s) !== filter) return false;
+      if (ch && !s.chars.includes(ch)) return false;
+      if (ex === "nochar" && s.chars.length) return false;
+      if (ex === "check" && !s.check) return false;
+      if (ex === "custom" && !s.custom) return false;
+      if (q && !(s.title + " " + s.chars.join(" ")).toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const list = $("list");
+    list.textContent = "";
+    $("count").textContent = total ? `${shown.length} 件を表示` : "";
+    if (!shown.length) {
+      list.append(el("li", "empty", total ? "該当する曲がありません" : "まだ曲が登録されていません"));
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    shown.forEach(s => {
+      const st = statusOf(s);
+      const li = el("li", "item " + st);
+
+      const cb = el("input", "check");
+      cb.type = "checkbox"; cb.checked = st === "owned";
+      cb.setAttribute("aria-label", `${s.title} を取得済にする`);
+      cb.addEventListener("change", () => setStatus(s.id, cb.checked ? "owned" : "none"));
+
+      const body = el("div");
+      const t = el("div", "title", s.title);
+      if (s.dup) t.append(el("span", "tag", "同名 " + s.dup));
+      if (s.check) t.append(el("span", "tag check", "要確認"));
+      if (s.custom) t.append(el("span", "tag", "追加"));
+      const cs = el("div", "chars");
+      if (s.chars.length) s.chars.forEach(c => {
+        const chip = el("span", "chip", c);
+        if (charColor[c]) chip.style.setProperty("--c", charColor[c]);
+        cs.append(chip);
+      });
+      else cs.append(el("span", "nochar", "キャラ未設定"));
+      body.append(t, cs);
+
+      const act = el("div", "actions");
+      if (st !== "owned") {
+        const w = el("button", "icon-btn" + (st === "want" ? " want-on" : ""), "検討中");
+        w.type = "button";
+        w.setAttribute("aria-pressed", String(st === "want"));
+        w.addEventListener("click", () => setStatus(s.id, st === "want" ? "none" : "want"));
+        act.append(w);
+      }
+      const ed = el("button", "icon-btn", "編集");
+      ed.type = "button";
+      ed.addEventListener("click", () => openEdit(s));
+      act.append(ed);
+      if (s.custom) {
+        const d = el("button", "icon-btn del", "削除");
+        d.type = "button";
+        d.addEventListener("click", () => {
+          if (!confirm(`「${s.title}」を削除しますか？`)) return;
+          state.custom = state.custom.filter(x => x.id !== s.id);
+          delete state.status[s.id];
+          save(); render();
+        });
+        act.append(d);
+      }
+      li.append(cb, body, act);
+      frag.append(li);
+    });
+    list.append(frag);
+  }
+
+  // ---- 編集ダイアログ ----
+  const dlg = $("dlg");
+  let editing = null;
+  buildPicker($("d-chars"), "dc");
+  function openEdit(s) {
+    editing = s;
+    $("d-title").value = s.title;
+    document.querySelectorAll('input[name="dc"]').forEach(i => i.checked = s.chars.includes(i.value));
+    dlg.showModal();
+  }
+  $("d-cancel").addEventListener("click", () => dlg.close());
+  $("dlg-form").addEventListener("submit", () => {
+    if (!editing) return;
+    const title = $("d-title").value.trim();
+    if (!title) return;
+    const chars = picked("dc");
+    if (editing.custom) {
+      const c = state.custom.find(x => x.id === editing.id);
+      if (c) { c.t = title; c.chars = chars; }
+    } else {
+      state.edit[editing.id] = { t: title, chars };
+    }
+    save(); render();
+  });
+
+  // ---- 追加フォーム ----
+  buildPicker($("f-chars"), "fc");
+  $("add").addEventListener("submit", e => {
+    e.preventDefault();
+    const msg = $("f-msg");
+    const title = $("f-title").value.trim();
+    const chars = picked("fc");
+    msg.className = "msg err";
+    if (!title) { msg.textContent = "曲名を入力してください"; return; }
+    if (!chars.length) { msg.textContent = "歌唱キャラを1人以上選んでください"; return; }
+    const key = title + "|" + chars.join(",");
+    if (allSongs().some(s => s.chars.length && s.title + "|" + s.chars.join(",") === key)) {
+      msg.textContent = "同じ曲・同じキャラの組み合わせが既にあります"; return;
+    }
+    const id = "c-" + Date.now().toString(36);
+    state.custom.push({ id, t: title, chars });
+    state.status[id] = $("f-owned").checked ? "owned" : "none";
+    save();
+    e.target.reset();
+    msg.className = "msg"; msg.textContent = `「${title}」を追加しました`;
+    render();
+  });
+
+  $("reset").addEventListener("click", () => {
+    if (!confirm("チェック状態・編集内容・追加した曲をすべて消去します。よろしいですか？")) return;
+    localStorage.removeItem(KEY);
+    state = load(); render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
