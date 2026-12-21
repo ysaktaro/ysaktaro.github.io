@@ -194,7 +194,7 @@
       </select>
       <select id="sort" aria-label="並び順">
         <option value="">並び：一覧順</option>
-        <option value="shop">並び：取得済を後ろに</option>
+        <option value="song">並び：SOLD OUTを同じ曲の後ろに</option>
       </select>
     </div>
   </section>
@@ -381,10 +381,20 @@
       if (q && !(s.title + " " + s.chars.join(" ")).toLowerCase().includes(q)) return false;
       return true;
     });
-    // ショップ順：取得済をすべて後ろへ（それぞれの中は元の並びのまま）
-    if ($("sort").value === "shop") {
-      const rest = shown.filter(s => statusOf(s) !== "owned"), own = shown.filter(s => statusOf(s) === "owned");
-      shown.splice(0, shown.length, ...rest, ...own);
+    // 同じ曲の後ろ：取得済の各カードを、同名の未取得カードのうち最後のものの直後へ移す
+    //（同名の未取得がない曲は末尾にそのままの順で並べる）
+    if ($("sort").value === "song") {
+      const rest = shown.filter(s => statusOf(s) !== "owned");
+      const after = {}, tail = [];
+      shown.filter(s => statusOf(s) === "owned").forEach(s => {
+        if (rest.some(r => r.title === s.title)) (after[s.title] = after[s.title] || []).push(s);
+        else tail.push(s);
+      });
+      const lastIdx = {};
+      rest.forEach((r, i) => lastIdx[r.title] = i);
+      const out = [];
+      rest.forEach((r, i) => { out.push(r); if (lastIdx[r.title] === i && after[r.title]) out.push(...after[r.title]); });
+      shown.splice(0, shown.length, ...out, ...tail);
     }
 
     const list = $("list");
