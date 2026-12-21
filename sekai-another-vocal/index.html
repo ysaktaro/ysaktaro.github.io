@@ -192,6 +192,10 @@
         <option value="check">曲名要確認のみ</option>
         <option value="custom">追加した曲のみ</option>
       </select>
+      <select id="sort" aria-label="並び順">
+        <option value="">並び：一覧順</option>
+        <option value="shop">並び：取得済を後ろに</option>
+      </select>
     </div>
   </section>
 
@@ -332,6 +336,10 @@
     });
   }
   ["q", "char", "extra"].forEach(id => $(id).addEventListener(id === "q" ? "input" : "change", render));
+  // 並び順の選択はブラウザに保存
+  const SORT_KEY = KEY + "-sort";
+  try { $("sort").value = localStorage.getItem(SORT_KEY) || ""; } catch (e) {}
+  $("sort").addEventListener("change", () => { localStorage.setItem(SORT_KEY, $("sort").value); render(); });
   {
     const sel = $("char");
     sel.append(new Option("すべてのキャラ", ""));
@@ -373,6 +381,11 @@
       if (q && !(s.title + " " + s.chars.join(" ")).toLowerCase().includes(q)) return false;
       return true;
     });
+    // ショップ順：取得済をすべて後ろへ（それぞれの中は元の並びのまま）
+    if ($("sort").value === "shop") {
+      const rest = shown.filter(s => statusOf(s) !== "owned"), own = shown.filter(s => statusOf(s) === "owned");
+      shown.splice(0, shown.length, ...rest, ...own);
+    }
 
     const list = $("list");
     list.textContent = "";
