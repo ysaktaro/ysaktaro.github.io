@@ -110,6 +110,10 @@
     .icon-btn:hover { color: var(--text); }
     .icon-btn.want-on { color: #1a1406; background: var(--want); border-color: var(--want); font-weight: 600; }
     .icon-btn.del:hover { color: var(--danger); border-color: var(--danger); }
+    .opts { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+    .opts label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    .opts input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+    .opts label:has(input:disabled) { opacity: .45; cursor: default; }
     .units button { border-left: 4px solid var(--c, var(--border)); }
     .units button[aria-pressed="true"] { background: var(--c, var(--text)); border-color: var(--c, var(--text)); color: #fff; }
     .units button[data-u=""][aria-pressed="true"] { color: var(--bg); }
@@ -192,10 +196,11 @@
         <option value="check">曲名要確認のみ</option>
         <option value="custom">追加した曲のみ</option>
       </select>
-      <select id="sort" aria-label="並び順">
-        <option value="">並び：一覧順</option>
-        <option value="song">並び：SOLD OUTを同じ曲の後ろに</option>
-      </select>
+    </div>
+    <div class="opts" role="group" aria-label="表示オプション">
+      <label><input type="checkbox" id="o-vs"> バーチャル・シンガーの曲を各ユニットに含める</label>
+      <label class="sub-opt"><input type="checkbox" id="o-song"> 曲ベースで判定（同じ曲をそのユニットが歌っている場合だけ含める）</label>
+      <label><input type="checkbox" id="o-sold"> SOLD OUTを同じ曲の後ろに寄せる</label>
     </div>
   </section>
 
@@ -308,16 +313,42 @@
     document.querySelectorAll(".tabs button[data-f]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
     render();
   }));
-  // ユニット絞り込み：そのユニットのキャラが歌う曲＋バーチャル・シンガーだけで歌う曲（VSはどのユニットにも含める）
+  // 表示オプション（ブラウザに保存）
+  const OPT_KEY = KEY + "-opts";
+  const opts = (() => {
+    const d = { vs: true, song: false, sold: false };
+    try {
+      const o = JSON.parse(localStorage.getItem(OPT_KEY));
+      if (o && typeof o === "object") return { ...d, ...o };
+      if (localStorage.getItem(KEY + "-sort") === "song") d.sold = true;   // 旧「並び順」設定の引き継ぎ
+    } catch (e) {}
+    return d;
+  })();
+  const syncOpts = () => {
+    $("o-vs").checked = opts.vs; $("o-song").checked = opts.song; $("o-sold").checked = opts.sold;
+    $("o-song").disabled = !opts.vs;
+  };
+  [["o-vs", "vs"], ["o-song", "song"], ["o-sold", "sold"]].forEach(([id, k]) => $(id).addEventListener("change", () => {
+    opts[k] = $(id).checked; localStorage.setItem(OPT_KEY, JSON.stringify(opts)); syncOpts(); render();
+  }));
+  syncOpts();
+
+  // ユニット絞り込み：そのユニットのキャラが歌う曲。
+  // オプションでバーチャル・シンガーのみの曲も含める（曲ベース判定なら、同じ曲を歌うユニットにだけ含める）
   const VS = UNITS[0] ? UNITS[0].name : "";
   const unitOf = {};
   UNITS.forEach(u => u.chars.forEach(c => unitOf[c] = u.name));
   let unit = "";
+  let songUnits = {};   // 曲名 → その曲を歌うユニット（VS以外）
   const inUnit = s => {
     if (!unit) return true;
     if (!s.chars.length) return false;
     if (unit === VS) return s.chars.some(c => unitOf[c] === VS);
-    return s.chars.some(c => unitOf[c] === unit) || s.chars.every(c => unitOf[c] === VS);
+    if (s.chars.some(c => unitOf[c] === unit)) return true;
+    if (!opts.vs || !s.chars.every(c => unitOf[c] === VS)) return false;
+    if (!opts.song) return true;
+    const us = songUnits[s.title];
+    return !us || !us.size || us.has(unit);   // ユニットの歌う同名カードがない曲は判定できないので含める
   };
   {
     const box = $("units");
@@ -326,7 +357,7 @@
       b.type = "button"; b.dataset.u = u.name; b.setAttribute("aria-pressed", String(u.name === unit));
       if (u.color) b.style.setProperty("--c", u.color);
       if (u.name === VS) b.title = "バーチャル・シンガーが歌う曲";
-      else if (u.name) b.title = "このユニットの曲＋バーチャル・シンガーのみの曲";
+      else if (u.name) b.title = "このユニットの曲（オプションでバーチャル・シンガーの曲も）";
       b.addEventListener("click", () => {
         unit = u.name;
         box.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
@@ -336,10 +367,6 @@
     });
   }
   ["q", "char", "extra"].forEach(id => $(id).addEventListener(id === "q" ? "input" : "change", render));
-  // 並び順の選択はブラウザに保存
-  const SORT_KEY = KEY + "-sort";
-  try { $("sort").value = localStorage.getItem(SORT_KEY) || ""; } catch (e) {}
-  $("sort").addEventListener("change", () => { localStorage.setItem(SORT_KEY, $("sort").value); render(); });
   {
     const sel = $("char");
     sel.append(new Option("すべてのキャラ", ""));
@@ -369,6 +396,10 @@
     $("bar-o").style.width = total ? (counts.owned / total * 100) + "%" : "0";
     $("bar-w").style.width = total ? (counts.want / total * 100) + "%" : "0";
 
+    songUnits = {};
+    songs.forEach(s => s.chars.forEach(c => {
+      if (unitOf[c] && unitOf[c] !== VS) (songUnits[s.title] = songUnits[s.title] || new Set()).add(unitOf[c]);
+    }));
     const q = $("q").value.trim().toLowerCase();
     const ch = $("char").value, ex = $("extra").value;
     const shown = songs.filter(s => {
@@ -383,7 +414,7 @@
     });
     // 同じ曲の後ろ：取得済の各カードを、同名の未取得カードのうち最後のものの直後へ移す
     //（同名の未取得がない曲は末尾にそのままの順で並べる）
-    if ($("sort").value === "song") {
+    if (opts.sold) {
       const rest = shown.filter(s => statusOf(s) !== "owned");
       const after = {}, tail = [];
       shown.filter(s => statusOf(s) === "owned").forEach(s => {
