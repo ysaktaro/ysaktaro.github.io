@@ -196,6 +196,10 @@
         <option value="check">曲名要確認のみ</option>
         <option value="custom">追加した曲のみ</option>
       </select>
+      <select id="sort" aria-label="並び順">
+        <option value="">並び：一覧順</option>
+        <option value="name">並び：曲名順（五十音）</option>
+      </select>
     </div>
     <div class="opts" role="group" aria-label="表示オプション">
       <label><input type="checkbox" id="o-vs"> バーチャル・シンガーの曲を各ユニットに含める</label>
@@ -249,6 +253,7 @@
 
 <script src="characters.js"></script>
 <script src="data.js"></script>
+<script src="yomi.js"></script>
 <script>
 (() => {
   const KEY = "sekai-another-vocal-v1";
@@ -274,7 +279,7 @@
   function allSongs() {
     const base = BASE.map((s, i) => {
       const id = "v1-" + i, e = state.edit[id] || {};
-      return { id, title: e.t ?? s.t, chars: e.chars ?? s.chars ?? [], owned: !!s.o,
+      return { id, title: e.t ?? s.t, chars: e.chars ?? s.chars ?? [], owned: !!s.o, units: s.u || [],
                check: !!s.c && e.t === undefined, custom: false };
     });
     const custom = state.custom.map(s => ({ id: s.id, title: s.t, chars: s.chars || [], owned: false, check: false, custom: true }));
@@ -316,7 +321,7 @@
   // 表示オプション（ブラウザに保存）
   const OPT_KEY = KEY + "-opts";
   const opts = (() => {
-    const d = { vs: true, song: false, sold: false };
+    const d = { vs: true, song: false, sold: false, sort: "" };
     try {
       const o = JSON.parse(localStorage.getItem(OPT_KEY));
       if (o && typeof o === "object") return { ...d, ...o };
@@ -332,6 +337,18 @@
     opts[k] = $(id).checked; localStorage.setItem(OPT_KEY, JSON.stringify(opts)); syncOpts(); render();
   }));
   syncOpts();
+  $("sort").value = opts.sort === "name" ? "name" : "";
+  $("sort").addEventListener("change", () => { opts.sort = $("sort").value; localStorage.setItem(OPT_KEY, JSON.stringify(opts)); render(); });
+
+  // 曲名順：読み（なければ曲名）で比較。英数字で始まる曲名を先に、その後を五十音順
+  const YOMI = window.AV_YOMI || {};
+  const coll = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
+  const nameKey = t => (YOMI[t] || t).replace(/^[\s「『（(\[【"'“]+/, "");
+  const nameCmp = (a, b) => {
+    const ka = nameKey(a), kb = nameKey(b);
+    const ga = /^[A-Za-z0-9０-９Ａ-Ｚａ-ｚ]/.test(ka) ? 0 : 1, gb = /^[A-Za-z0-9０-９Ａ-Ｚａ-ｚ]/.test(kb) ? 0 : 1;
+    return ga - gb || coll.compare(ka, kb) || coll.compare(a, b);
+  };
 
   // ユニット絞り込み：そのユニットのキャラが歌う曲。
   // オプションでバーチャル・シンガーのみの曲も含める（曲ベース判定なら、同じ曲を歌うユニットにだけ含める）
@@ -397,9 +414,11 @@
     $("bar-w").style.width = total ? (counts.want / total * 100) + "%" : "0";
 
     songUnits = {};
-    songs.forEach(s => s.chars.forEach(c => {
-      if (unitOf[c] && unitOf[c] !== VS) (songUnits[s.title] = songUnits[s.title] || new Set()).add(unitOf[c]);
-    }));
+    const addSU = (t, u) => (songUnits[t] = songUnits[t] || new Set()).add(u);
+    songs.forEach(s => {
+      s.chars.forEach(c => { if (unitOf[c] && unitOf[c] !== VS) addSU(s.title, unitOf[c]); });
+      (s.units || []).forEach(u => addSU(s.title, u));   // データで曲のユニットを指定した場合
+    });
     const q = $("q").value.trim().toLowerCase();
     const ch = $("char").value, ex = $("extra").value;
     const shown = songs.filter(s => {
@@ -414,7 +433,11 @@
     });
     // 同じ曲の後ろ：取得済の各カードを、同名の未取得カードのうち最後のものの直後へ移す
     //（同名の未取得がない曲は末尾にそのままの順で並べる）
-    if (opts.sold) {
+    if (opts.sort === "name") {
+      const idx = new Map(shown.map((s, i) => [s, i]));
+      const own = s => statusOf(s) === "owned" ? 1 : 0;
+      shown.sort((a, b) => nameCmp(a.title, b.title) || (opts.sold ? own(a) - own(b) : 0) || idx.get(a) - idx.get(b));
+    } else if (opts.sold) {
       const rest = shown.filter(s => statusOf(s) !== "owned");
       const after = {}, tail = [];
       shown.filter(s => statusOf(s) === "owned").forEach(s => {
