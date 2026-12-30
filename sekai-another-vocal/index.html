@@ -159,6 +159,19 @@
     footer { margin-top: 40px; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     footer button { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: 12px; padding: 0; }
     footer button:hover { color: var(--danger); }
+    .viewbar {
+      background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border: 1px solid var(--accent);
+      border-radius: var(--radius); padding: 12px 14px; margin: 0 0 14px;
+      display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; font-size: 14px;
+    }
+    .viewbar[hidden] { display: none; }
+    .viewbar b { color: var(--accent); }
+    .share { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .share .secondary, .export .secondary { padding: 6px 14px; font-size: 13px; }
+    .export { margin-top: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .export .msg { font-size: 12px; }
+    #exp-text { width: 100%; min-height: 160px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font: 12px/1.5 ui-monospace, monospace; }
+    body.viewing .actions, body.viewing #add-sec, body.viewing .share, body.viewing footer, body.viewing .stats .want, body.viewing .tabs button[data-f="want"] { display: none; }
   </style>
 </head>
 <body>
@@ -166,8 +179,14 @@
   <header>
     <a class="back" href="../">← トップへ</a>
     <h1>アナザーボーカル 取得チェック</h1>
-    <p class="sub">プロジェクトセカイ ショップのアナザーボーカル一覧です（ショップ表示順）。チェック・編集・追加した内容は、このブラウザに自動で保存されます。「編集」から歌唱キャラの設定や曲名の修正ができます。</p>
+    <p class="sub">プロジェクトセカイ ショップのアナザーボーカル一覧です（ショップ表示順）。チェック・編集・追加した内容は、このブラウザに自動で保存されます。「編集」から歌唱キャラの設定や曲名の修正ができます。取得状況は共有用URLで他の人に見せられます。</p>
   </header>
+
+  <div class="viewbar" id="viewbar" hidden>
+    <span><b>共有された取得状況</b>を表示しています（閲覧のみ・あなたの保存データは変わりません）</span>
+    <button type="button" class="primary" id="v-import">自分のデータに取り込む</button>
+    <a href="./" id="v-exit">自分のデータに戻る</a>
+  </div>
 
   <section class="summary" aria-label="集計">
     <div class="stats">
@@ -177,6 +196,10 @@
       <span><b id="s-total">0</b>全体</span>
     </div>
     <div class="bar" aria-hidden="true"><div class="o" id="bar-o"></div><div class="w" id="bar-w"></div></div>
+    <div class="share">
+      <button type="button" class="secondary" id="share-btn">取得状況の共有用URLをコピー</button>
+      <span class="msg" id="share-msg" role="status"></span>
+    </div>
   </section>
 
   <section class="controls" aria-label="絞り込み">
@@ -211,6 +234,7 @@
   <p class="count" id="count"></p>
   <ul class="list" id="list"></ul>
 
+  <section id="add-sec">
   <h2>曲を追加</h2>
   <form class="add" id="add" autocomplete="off">
     <div>
@@ -227,11 +251,28 @@
       <span class="msg" id="f-msg" role="status"></span>
     </div>
   </form>
+  <div class="export">
+    <button type="button" class="secondary" id="exp-btn">追加した曲を固定データ用に書き出す</button>
+    <span class="msg">追加した曲は共有URLに含まれません。書き出した内容を一覧の末尾に固定で追加すると、共有できるようになります。</span>
+  </div>
+  </section>
 
   <footer>
     <span>データはこのブラウザ（localStorage）にのみ保存されます。</span>
     <button type="button" id="reset">保存データをリセット</button>
   </footer>
+  <dialog id="exp-dlg">
+    <form method="dialog">
+      <h3>追加した曲（固定データ用）</h3>
+      <p class="msg" style="margin:0">この内容を一覧データ（data.js）の末尾に追加すると、固定の曲として共有URLに含まれます。追加後にこのページを開くと、取得状況は自動で引き継がれます。</p>
+      <textarea id="exp-text" readonly></textarea>
+      <div class="dlg-foot">
+        <span class="msg" id="exp-msg" role="status"></span>
+        <button type="button" class="secondary" id="exp-copy">コピー</button>
+        <button type="submit" class="primary">閉じる</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="dlg">
     <form id="dlg-form" method="dialog" autocomplete="off">
       <h3>曲を編集</h3>
@@ -276,13 +317,51 @@
   let state = load();
   const save = () => localStorage.setItem(KEY, JSON.stringify(state));
 
+  // 固定データに取り込まれた追加曲（cid が一致）は、取得状況を固定側へ移して追加曲から外す
+  {
+    let moved = false;
+    BASE.forEach((b, i) => {
+      if (!b.cid) return;
+      const c = state.custom.find(x => x.id === b.cid);
+      if (!c) return;
+      const id = "v1-" + i;
+      if (state.status[c.id] && !state.status[id]) state.status[id] = state.status[c.id];
+      delete state.status[c.id];
+      state.custom = state.custom.filter(x => x !== c);
+      moved = true;
+    });
+    if (moved) save();
+  }
+
+  // ---- 共有URL：固定データの並び順で 取得済=1 のビット列を16進数にしたもの（?v=1&o=...）----
+  const toHex = bits => {
+    let h = "";
+    for (let i = 0; i < bits.length; i += 4) {
+      let n = 0;
+      for (let j = 0; j < 4; j++) if (bits[i + j]) n |= 8 >> j;
+      h += n.toString(16);
+    }
+    return h.replace(/0+$/, "");
+  };
+  const fromHex = h => {
+    const bits = new Array(BASE.length).fill(false);
+    for (let i = 0; i < h.length && i * 4 < BASE.length; i++) {
+      const n = parseInt(h[i], 16);
+      for (let j = 0; j < 4; j++) if (i * 4 + j < BASE.length) bits[i * 4 + j] = !!(n & (8 >> j));
+    }
+    return bits;
+  };
+  const params = new URLSearchParams(location.search);
+  const sharedHex = params.get("o");
+  const view = sharedHex !== null && /^[0-9a-fA-F]*$/.test(sharedHex) ? fromHex(sharedHex) : null;
+
   function allSongs() {
     const base = BASE.map((s, i) => {
       const id = "v1-" + i, e = state.edit[id] || {};
-      return { id, title: e.t ?? s.t, chars: e.chars ?? s.chars ?? [], owned: !!s.o, units: s.u || [],
+      return { id, idx: i, title: e.t ?? s.t, chars: e.chars ?? s.chars ?? [], owned: !!s.o, units: s.u || [],
                check: !!s.c && e.t === undefined, custom: false };
     });
-    const custom = state.custom.map(s => ({ id: s.id, title: s.t, chars: s.chars || [], owned: false, check: false, custom: true }));
+    const custom = view ? [] : state.custom.map(s => ({ id: s.id, title: s.t, chars: s.chars || [], owned: false, check: false, custom: true }));
     const list = base.concat(custom);
     // 同名カードに通し番号を付ける
     const total = {}, seen = {};
@@ -291,7 +370,8 @@
     return list;
   }
   // 未操作なら動画の Sold out 情報を使う
-  const statusOf = s => state.status[s.id] || (s.owned ? "owned" : "none");
+  const ownStatus = s => state.status[s.id] || (s.owned ? "owned" : "none");
+  const statusOf = s => view ? (view[s.idx] ? "owned" : "none") : ownStatus(s);
   function setStatus(id, v) { state.status[id] = v; save(); render(); }
 
   // ---- キャラ選択 UI（追加フォームと編集ダイアログで共用）----
@@ -579,6 +659,39 @@
     localStorage.removeItem(KEY);
     state = load(); render();
   });
+
+  // ---- 共有 ----
+  const copyText = async (text, msgEl, okMsg) => {
+    try { await navigator.clipboard.writeText(text); msgEl.textContent = okMsg; }
+    catch (e) { window.prompt("コピーしてください", text); msgEl.textContent = ""; }
+  };
+  $("share-btn").addEventListener("click", () => {
+    const bits = allSongs().filter(s => !s.custom).map(s => ownStatus(s) === "owned");
+    const url = location.origin + location.pathname + "?v=1&o=" + toHex(bits);
+    copyText(url, $("share-msg"), "共有用URLをコピーしました");
+  });
+  if (view) {
+    document.body.classList.add("viewing");
+    $("viewbar").hidden = false;
+    $("v-import").addEventListener("click", () => {
+      if (!confirm("共有された取得状況で、あなたの取得済／未取得を上書きします。よろしいですか？（検討中は、取得済にならない曲だけ残ります）")) return;
+      allSongs().forEach(s => {
+        if (view[s.idx]) state.status[s.id] = "owned";
+        else if (ownStatus(s) === "owned") state.status[s.id] = "none";
+      });
+      save();
+      location.href = location.pathname;
+    });
+  }
+
+  // ---- 追加曲の書き出し ----
+  $("exp-btn").addEventListener("click", () => {
+    if (!state.custom.length) { alert("追加した曲はありません"); return; }
+    $("exp-text").value = state.custom.map(c => "  " + JSON.stringify({ t: c.t, o: 0, chars: c.chars || [], cid: c.id }) + ",").join("\n");
+    $("exp-msg").textContent = "";
+    $("exp-dlg").showModal();
+  });
+  $("exp-copy").addEventListener("click", () => copyText($("exp-text").value, $("exp-msg"), "コピーしました"));
 
   render();
 })();
